@@ -24,68 +24,60 @@
        </widget>
       </item>
 
-      <!-- Device Selection group -->
+      <!-- Connected Device: same widget names in all X2 plugins (x2dialog.h) -->
       <item>
-       <widget class="QGroupBox" name="grpDevSelect">
-        <property name="title"><string>Device Selection</string></property>
-        <layout class="QFormLayout" name="layoutDevSelect">
+       <widget class="QGroupBox" name="grpDevice">
+        <property name="title"><string>Connected Device</string></property>
+        <layout class="QFormLayout" name="layoutDevice">
+         <property name="labelAlignment"><set>Qt::AlignRight|Qt::AlignVCenter</set></property>
          <item row="0" column="0">
           <widget class="QLabel" name="lblDevice">
            <property name="text"><string>Device:</string></property>
           </widget>
          </item>
          <item row="0" column="1">
-          <widget class="QComboBox" name="comboDevice">
-           <!-- populated at runtime by execModalSettingsDialog -->
-          </widget>
+          <widget class="QComboBox" name="comboDevice"/>
          </item>
-        </layout>
-       </widget>
-      </item>
-
-      <!-- Device Info group (read-only, populated when linked) -->
-      <item>
-       <widget class="QGroupBox" name="grpDevInfo">
-        <property name="title"><string>Connected Device</string></property>
-        <layout class="QFormLayout" name="layoutDevInfo">
-         <item row="0" column="0">
-          <widget class="QLabel" name="lblType">
+         <item row="1" column="0">
+          <widget class="QLabel" name="lblModel">
            <property name="text"><string>Model:</string></property>
           </widget>
          </item>
-         <item row="0" column="1">
-          <widget class="QLabel" name="lblTypeVal">
-           <property name="text"><string>—</string></property>
-          </widget>
-         </item>
-         <item row="1" column="0">
-          <widget class="QLabel" name="lblFirmware">
-           <property name="text"><string>Firmware:</string></property>
-          </widget>
-         </item>
          <item row="1" column="1">
-          <widget class="QLabel" name="lblFirmwareVal">
+          <widget class="QLabel" name="lblModelVal">
            <property name="text"><string>—</string></property>
           </widget>
          </item>
          <item row="2" column="0">
-          <widget class="QLabel" name="lblSerial">
-           <property name="text"><string>Serial:</string></property>
+          <widget class="QLabel" name="lblFirmware">
+           <property name="text"><string>Firmware:</string></property>
           </widget>
          </item>
          <item row="2" column="1">
-          <widget class="QLabel" name="lblSerialVal">
+          <widget class="QLabel" name="lblFirmwareVal">
            <property name="text"><string>—</string></property>
           </widget>
          </item>
          <item row="3" column="0">
+          <widget class="QLabel" name="lblSerial">
+           <property name="text"><string>Serial:</string></property>
+          </widget>
+         </item>
+         <item row="3" column="1">
+          <widget class="QLabel" name="lblSerialVal">
+           <property name="text"><string>—</string></property>
+          <property name="textInteractionFlags"><set>Qt::TextSelectableByMouse</set></property>
+          </widget>
+         </item>
+         <item row="4" column="0">
           <widget class="QLabel" name="lblDevPath">
            <property name="text"><string>Path:</string></property>
           </widget>
          </item>
-         <item row="3" column="1">
+         <item row="4" column="1">
           <widget class="QLabel" name="lblDevPathVal">
            <property name="text"><string>—</string></property>
+          <property name="textInteractionFlags"><set>Qt::TextSelectableByMouse</set></property>
           </widget>
          </item>
         </layout>
@@ -128,21 +120,50 @@
            <item><property name="text"><string>360°</string></property></item>
           </widget>
          </item>
-         <item row="3" column="0">
-          <widget class="QLabel" name="lblDebug">
-           <property name="text"><string>Debug logging:</string></property>
-           <property name="toolTip"><string>Off / Errors only / Commands / Full I/O.
-Errors are always written to x2caarotator.log in TheSkyX's user folder:
-Documents\Software Bisque\TheSkyX Professional Edition (Windows) or
-~/Library/Application Support/Software Bisque/TheSkyX Professional Edition (macOS, Linux).</string></property>
+        </layout>
+       </widget>
+      </item>
+
+      <!-- Plugin: identical in all X2 plugins; filled by x2FillPluginGroup() (x2dialog.h) -->
+      <item>
+       <widget class="QGroupBox" name="grpPlugin">
+        <property name="title"><string>Plugin</string></property>
+        <layout class="QFormLayout" name="layoutPlugin">
+         <property name="labelAlignment"><set>Qt::AlignRight|Qt::AlignVCenter</set></property>
+         <item row="0" column="0">
+          <widget class="QLabel" name="lblPluginVersion">
+           <property name="text"><string>Version:</string></property>
           </widget>
          </item>
-         <item row="3" column="1">
-          <widget class="QComboBox" name="comboDebug">
+         <item row="0" column="1">
+          <widget class="QLabel" name="lblPluginVersionVal">
+           <property name="text"><string>—</string></property>
+           <property name="textInteractionFlags"><set>Qt::TextSelectableByMouse</set></property>
+          </widget>
+         </item>
+         <item row="1" column="0">
+          <widget class="QLabel" name="lblLogFile">
+           <property name="text"><string>Log file:</string></property>
+          </widget>
+         </item>
+         <item row="1" column="1">
+          <widget class="QLabel" name="lblLogFileVal">
+           <property name="text"><string>—</string></property>
+           <property name="wordWrap"><bool>true</bool></property>
+           <property name="textInteractionFlags"><set>Qt::TextSelectableByMouse</set></property>
+          </widget>
+         </item>
+         <item row="2" column="0">
+          <widget class="QLabel" name="lblDebugLevel">
+           <property name="text"><string>Debug logging:</string></property>
            <property name="toolTip"><string>Off / Errors only / Commands / Full I/O.
-Errors are always written to x2caarotator.log in TheSkyX's user folder:
-Documents\Software Bisque\TheSkyX Professional Edition (Windows) or
-~/Library/Application Support/Software Bisque/TheSkyX Professional Edition (macOS, Linux).</string></property>
+Errors are always written to the log file above, whatever this is set to.</string></property>
+          </widget>
+         </item>
+         <item row="2" column="1">
+          <widget class="QComboBox" name="comboDebugLevel">
+           <property name="toolTip"><string>Off / Errors only / Commands / Full I/O.
+Errors are always written to the log file above, whatever this is set to.</string></property>
            <item><property name="text"><string>Off</string></property></item>
            <item><property name="text"><string>Errors only</string></property></item>
            <item><property name="text"><string>Commands</string></property></item>

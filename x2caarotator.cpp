@@ -4,6 +4,7 @@
 
 #include "x2caarotator.h"
 #include "x2filelog.h"
+#include "x2dialog.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -443,24 +444,19 @@ int X2CAARotator::execModalSettingsDialog()
     }
     dx->setCurrentIndex("comboDevice", selectedIdx);
 
-    // ── Populate info fields ──────────────────────────────────────────────────
-    if (m_bLinked) {
-        dx->setPropertyString("lblDevPathVal",  "text", m_szDevPath[0]  ? m_szDevPath  : "(auto)");
-        dx->setPropertyString("lblFirmwareVal", "text", m_szFirmware[0] ? m_szFirmware : "—");
-        dx->setPropertyString("lblSerialVal",   "text", m_szSerial[0]   ? m_szSerial   : "—");
-        dx->setPropertyString("lblTypeVal",     "text", m_szType[0]     ? m_szType     : "—");
-    } else {
-        dx->setPropertyString("lblDevPathVal",  "text", "(not connected)");
-        dx->setPropertyString("lblFirmwareVal", "text", "—");
-        dx->setPropertyString("lblSerialVal",   "text", "—");
-        dx->setPropertyString("lblTypeVal",     "text", "—");
-    }
+    // ── Connected Device (cached values from establishLink) ───────────────────
+    x2SetDeviceValue(dx, "lblModelVal",    m_bLinked, m_szType);
+    x2SetDeviceValue(dx, "lblFirmwareVal", m_bLinked, m_szFirmware);
+    x2SetDeviceValue(dx, "lblSerialVal",   m_bLinked, m_szSerial);
+    x2SetDeviceValue(dx, "lblDevPathVal",  m_bLinked, m_szDevPath);
 
     // ── Populate settings ─────────────────────────────────────────────────────
     dx->setChecked("chkBeep",    m_bBeep);
     dx->setChecked("chkReverse", m_bReverse);
     dx->setCurrentIndex("comboMaxAngle", (m_dMaxAngle <= 180.5) ? 0 : 1);
-    dx->setCurrentIndex("comboDebug", m_nDebugLevel);
+
+    // ── Plugin (version, log file, debug level) ───────────────────────────────
+    x2FillPluginGroup(dx, "x2caarotator.log", m_nDebugLevel);
 
     nErr = ui->exec(bPressedOK);
     if (nErr)
@@ -483,7 +479,7 @@ int X2CAARotator::execModalSettingsDialog()
         m_bBeep       = dx->isChecked("chkBeep");
         m_bReverse    = dx->isChecked("chkReverse");
         m_dMaxAngle   = (dx->currentIndex("comboMaxAngle") == 0) ? 180.0 : 360.0;
-        m_nDebugLevel = dx->currentIndex("comboDebug");
+        m_nDebugLevel = dx->currentIndex("comboDebugLevel");
 
         saveSettings();
         applySettingsToDevice();
