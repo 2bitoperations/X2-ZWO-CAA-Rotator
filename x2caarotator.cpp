@@ -25,20 +25,17 @@
 X2CAARotator::X2CAARotator(
     const char*                         /*pszDisplayName*/,
     const int&                          nInstanceIndex,
-    SerXInterface*                      pSerXIn,
+    SerXInterface*                      /*pSerXIn: HID device, no serial port*/,
     TheSkyXFacadeForDriversInterface*   pTheSkyXIn,
-    SleeperInterface*                   pSleeperIn,
+    SleeperInterface*                   /*pSleeperIn*/,
     BasicIniUtilInterface*              pIniUtilIn,
     LoggerInterface*                    pLoggerIn,
     MutexInterface*                     pIOMutexIn,
-    TickCountInterface*                 pTickCountIn)
-    : m_pSerX       (pSerXIn)
-    , m_pTheSkyX    (pTheSkyXIn)
-    , m_pSleeper    (pSleeperIn)
+    TickCountInterface*                 /*pTickCountIn*/)
+    : m_pTheSkyX    (pTheSkyXIn)
     , m_pIniUtil    (pIniUtilIn)
     , m_pLogger     (pLoggerIn)
     , m_pIOMutex    (pIOMutexIn)
-    , m_pTickCount  (pTickCountIn)
     , m_nInstanceIndex(nInstanceIndex)
     , m_bLinked     (false)
     , m_nDebugLevel (0)

@@ -14,7 +14,18 @@
 
 #include "licensedinterfaces/sberrorx.h"
 #include "licensedinterfaces/basicstringinterface.h"
+// Software Bisque's RotatorDriverInterface declares isEstablishLinkAbortable() const,
+// which hides LinkInterface's non-const virtual (clang -Woverloaded-virtual,
+// GCC 13+ -Wall). Behaviour is unaffected (both return false); silence it
+// here rather than patch the vendored header.
+#if defined(__clang__) || defined(__GNUC__)
+#  pragma GCC diagnostic push
+#  pragma GCC diagnostic ignored "-Woverloaded-virtual"
+#endif
 #include "licensedinterfaces/rotatordriverinterface.h"
+#if defined(__clang__) || defined(__GNUC__)
+#  pragma GCC diagnostic pop
+#endif
 #include "licensedinterfaces/serxinterface.h"
 #include "licensedinterfaces/theskyxfacadefordriversinterface.h"
 #include "licensedinterfaces/sleeperinterface.h"
@@ -86,13 +97,10 @@ public:
 
 private:
     // TheSkyX-provided interfaces (not owned — do NOT delete)
-    SerXInterface*                      m_pSerX;
     TheSkyXFacadeForDriversInterface*   m_pTheSkyX;
-    SleeperInterface*                   m_pSleeper;
     BasicIniUtilInterface*              m_pIniUtil;
     LoggerInterface*                    m_pLogger;
     MutexInterface*                     m_pIOMutex;
-    TickCountInterface*                 m_pTickCount;
 
     int     m_nInstanceIndex;
     bool    m_bLinked;
