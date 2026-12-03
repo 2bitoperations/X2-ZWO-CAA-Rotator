@@ -3,6 +3,7 @@
  */
 
 #include "x2caarotator.h"
+#include "x2filelog.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -82,11 +83,9 @@ int X2CAARotator::queryAbstraction(const char* pszName, void** ppVal)
 
 void X2CAARotator::driverInfoDetailedInfo(BasicStringInterface& str) const
 {
-    char buf[128];
-    snprintf(buf, sizeof(buf),
-             "ZWO CAA Rotator X2 Plugin v" PLUGIN_VERSION_STRING
-             " (" GIT_HASH ")");
-    str = buf;
+    str = "ZWO CAA Rotator X2 plugin v" PLUGIN_VERSION_STRING " (" GIT_HASH "). "
+          "Drives the ZWO CAA Camera Angle Adjuster directly over USB HID; "
+          "no ZWO SDK required.";
 }
 
 // ── HardwareInfoInterface ─────────────────────────────────────────────────────
@@ -508,22 +507,33 @@ void X2CAARotator::uiEvent(X2GUIExchangeInterface* /*uiex*/, const char* /*pszEv
     // No dynamic UI events in this dialog — all settings are read on OK.
 }
 
-// ── Logging ───────────────────────────────────────────────────────────────────
-
+// ---------------------------------------------------------------------------
+// logDebug — minLevel: 1=Errors, 2=Commands, 3=Full I/O.
+//
+// A message goes to TheSkyX's Communication Log window when the dialog's
+// debug level is >= minLevel, and to x2caarotator.log (see x2filelog.h for the
+// per-OS folder) under the same rule, except that errors (level 1) are always
+// written to the file so a failed connect leaves a record even with logging
+// off.
+// ---------------------------------------------------------------------------
 void X2CAARotator::logDebug(int minLevel, const char* fmt, ...) const
 {
-    if (m_nDebugLevel < minLevel)
-        return;
-    if (!m_pLogger)
+    const bool bToTSX  = (m_pLogger != NULL) && (m_nDebugLevel >= minLevel);
+    const bool bToFile = (minLevel == 1) || (m_nDebugLevel >= minLevel);
+    if (!bToTSX && !bToFile)
         return;
 
-    char buf[512];
-    va_list ap;
-    va_start(ap, fmt);
-    vsnprintf(buf, sizeof(buf), fmt, ap);
-    va_end(ap);
+    char szBuf[512];
+    va_list args;
+    va_start(args, fmt);
+    vsnprintf(szBuf, sizeof(szBuf), fmt, args);
+    va_end(args);
 
-    char msg[560];
-    snprintf(msg, sizeof(msg), "[X2CAARotator] %s", buf);
-    m_pLogger->out(msg);
+    if (bToTSX) {
+        char szMsg[560];
+        snprintf(szMsg, sizeof(szMsg), "[CAARotator] %s", szBuf);
+        m_pLogger->out(szMsg);
+    }
+    if (bToFile)
+        x2FileLogAppend("x2caarotator.log", szBuf);
 }

@@ -1,164 +1,202 @@
 #!/usr/bin/env bash
-# install.sh — Install the ZWO CAA Rotator plugin for TheSkyX
+# install.sh — install the ZWO CAA Rotator X2 plugin into TheSkyX (Linux, macOS)
 #
 # Usage:
-#   ./install.sh              # install (build first with: make clean && make)
-#   ./install.sh --uninstall  # remove installed files
+#   ./install.sh               install the plugin (on Linux, also offers the udev rule)
+#   ./install.sh --udev        install the plugin and the udev rule without asking
+#   ./install.sh --no-udev     install the plugin only
+#   ./install.sh --udev-only   install just the udev rule (Linux)
+#   ./install.sh --uninstall   remove the plugin (add --udev to remove the rule too)
+#   ./install.sh --tsx <dir>   use this TheSkyX folder instead of looking it up
+#
+# Run it from the folder holding the plugin files (the release zip, or the
+# repo after `make`). No sudo needed unless TheSkyX is owned by another user;
+# the udev step asks for sudo itself.
 
 set -euo pipefail
 
-# ── ANSI colours (used in warnings) ─────────────────────────────────────────
-RED='\033[0;31m'; YELLOW='\033[1;33m'; BOLD='\033[1m'; RESET='\033[0m'
-if [[ ! -t 1 ]]; then RED=''; YELLOW=''; BOLD=''; RESET=''; fi
+# ── Per-plugin settings (the rest of this file is shared with X2-SvBony241Pro) ──
+PLUGIN_NAME="ZWO CAA Rotator"
+LIB_BASE="libx2caarotator"
+UI_FILE="x2caarotator.ui"
+LIST_FILE="rotatorlist ZWO CAA.txt"
+PLUGIN_SUBDIR="RotatorPlugIns"
+DEVICE_MENU="Telescope Setup > Rotator"
+UDEV_RULE="99-zwocaa.rules"
+UDEV_SUBSYSTEM="hidraw"
+UDEV_REQUIRED=1       # 1: the plugin can't open the device without the rule
+SERIAL_GROUP=""       # group that owns the device node, if membership matters
+# ──────────────────────────────────────────────────────────────────────────────
 
-warn() { printf "${YELLOW}  WARNING: %s${RESET}\n" "$*" >&2; }
-fatal(){ printf "${RED}${BOLD}  ERROR:   %s${RESET}\n" "$*" >&2; exit 1; }
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+OS="$(uname -s)"
 
-# ── Platform detection ───────────────────────────────────────────────────────
-UNAME_S="$(uname -s)"
-case "${UNAME_S}" in
-    Darwin)
-        TSX_APP="/Applications/TheSkyX Professional Edition.app"
-        PLUGIN_DIR="${TSX_APP}/Contents/PlugIns/RotatorPlugIns"
-        LIST_DIR="${TSX_APP}/Contents/Resources/Common/Miscellaneous Files"
-        LIB_NAME="libx2caarotator.dylib"
-        HIDAPI_LIB="libhidapi"
-        ;;
-    Linux)
-        TSX_HOME="${HOME}/TheSkyX"
-        PLUGIN_DIR="${TSX_HOME}/Resources/Common/PlugIns64/RotatorPlugIns"
-        LIST_DIR="${TSX_HOME}/Resources/Common/Miscellaneous Files"
-        LIB_NAME="libx2caarotator.so"
-        HIDAPI_LIB="libhidapi-hidraw"
-        ;;
-    *)
-        fatal "Unsupported platform: ${UNAME_S}"
-        ;;
+if [[ -t 1 ]]; then B=$'\033[1m'; Y=$'\033[1;33m'; R=$'\033[0;31m'; G=$'\033[0;32m'; N=$'\033[0m'
+else B=''; Y=''; R=''; G=''; N=''; fi
+info()  { printf '%s\n' "$*"; }
+warn()  { printf '%sWARNING:%s %s\n' "$Y" "$N" "$*" >&2; }
+fatal() { printf '%sERROR:%s %s\n' "$R" "$N" "$*" >&2; exit 1; }
+
+usage() { sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+
+# ── Arguments ─────────────────────────────────────────────────────────────────
+ACTION=install
+UDEV=ask
+TSX_PATH=""
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --udev)      UDEV=yes ;;
+        --no-udev)   UDEV=no ;;
+        --udev-only) ACTION=udev-only ;;
+        --uninstall) ACTION=uninstall ;;
+        --tsx)       shift; TSX_PATH="${1:?--tsx needs a folder}" ;;
+        -h|--help)   usage 0 ;;
+        *)           warn "unknown option: $1"; usage 1 ;;
+    esac
+    shift
+done
+
+case "$OS" in
+    Linux)  LIB_NAME="${LIB_BASE}.so" ;;
+    Darwin) LIB_NAME="${LIB_BASE}.dylib" ;;
+    *)      fatal "Unsupported OS: $OS (use install.ps1 on Windows)" ;;
 esac
 
-LIST_FILE="rotatorlist ZWO CAA.txt"
-UI_FILE="x2caarotator.ui"
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-
-# ── Runtime library check ────────────────────────────────────────────────────
-check_runtime_libs() {
-    local missing=0
-
-    if [[ "${UNAME_S}" == "Linux" ]]; then
-        # Use ldd against the built .so as the single authoritative check.
-        # This avoids relying on ldconfig (not always in PATH) or shell glob
-        # expansion (unreliable with set -o pipefail when some patterns don't match).
-        if [[ -f "${SCRIPT_DIR}/${LIB_NAME}" ]]; then
-            if ldd "${SCRIPT_DIR}/${LIB_NAME}" 2>/dev/null | grep -q "not found"; then
-                local unresolved
-                unresolved="$(ldd "${SCRIPT_DIR}/${LIB_NAME}" 2>/dev/null \
-                              | grep "not found" | awk '{print $1}' | tr '\n' ' ')"
-                # Specifically call out hidapi if it's the missing piece
-                if echo "${unresolved}" | grep -qi hidapi; then
-                    warn "hidapi runtime library not found (${unresolved% })."
-                    printf "\n"
-                    printf "${BOLD}  The plugin requires libhidapi (hidraw backend) to communicate\n"
-                    printf "  with the ZWO CAA over USB HID.  Install it with:\n\n"
-                    printf "    Debian/Ubuntu/Raspberry Pi OS:\n"
-                    printf "      sudo apt install libhidapi-hidraw0\n\n"
-                    printf "    Fedora/RHEL:\n"
-                    printf "      sudo dnf install hidapi\n\n"
-                    printf "    Arch Linux:\n"
-                    printf "      sudo pacman -S hidapi\n${RESET}\n"
-                else
-                    warn "Unresolved shared libraries in ${LIB_NAME}: ${unresolved}"
-                    printf "\n"
-                    printf "${BOLD}  These libraries must be present on the target system at runtime.\n"
-                    printf "  Install the relevant runtime packages for your distribution.${RESET}\n\n"
-                fi
-                missing=1
-            fi
-        fi
-
-    elif [[ "${UNAME_S}" == "Darwin" ]]; then
-        # Check for hidapi dylib via otool or by looking in Homebrew paths
-        local found_hidapi=0
-        for dir in /opt/homebrew/lib /usr/local/lib /usr/lib; do
-            [[ -f "${dir}/libhidapi.dylib" ]] && { found_hidapi=1; break; }
-        done
-        if [[ $found_hidapi -eq 0 ]]; then
-            # Try pkg-config as a secondary check
-            pkg-config --exists hidapi 2>/dev/null && found_hidapi=1
-        fi
-        if [[ $found_hidapi -eq 0 ]]; then
-            warn "hidapi runtime library not found."
-            printf "\n"
-            printf "${BOLD}  The plugin requires libhidapi to communicate with the ZWO CAA.\n"
-            printf "  Install it with:\n\n"
-            printf "    Homebrew (Intel or Apple Silicon):\n"
-            printf "      brew install hidapi\n\n"
-            printf "    MacPorts:\n"
-            printf "      sudo port install hidapi${RESET}\n\n"
-            missing=1
-        fi
-
-        # Verify dylib linkage
-        if [[ -f "${SCRIPT_DIR}/${LIB_NAME}" ]]; then
-            if otool -L "${SCRIPT_DIR}/${LIB_NAME}" 2>/dev/null | grep -q "not found\|missing"; then
-                warn "Some linked libraries may be missing — check otool -L ${LIB_NAME}"
-                missing=1
-            fi
-        fi
-    fi
-
-    return $missing
+# ── udev rule (Linux) ─────────────────────────────────────────────────────────
+udev_rule_installed() {
+    [[ -f "/etc/udev/rules.d/$UDEV_RULE" ]] &&
+        cmp -s "$SCRIPT_DIR/$UDEV_RULE" "/etc/udev/rules.d/$UDEV_RULE"
 }
 
-# ── Uninstall ────────────────────────────────────────────────────────────────
-if [[ "${1:-}" == "--uninstall" ]]; then
-    echo "Uninstalling ZWO CAA Rotator plugin..."
-    rm -f "${PLUGIN_DIR}/${LIB_NAME}"      && echo "  Removed ${PLUGIN_DIR}/${LIB_NAME}"
-    rm -f "${PLUGIN_DIR}/${UI_FILE}"       && echo "  Removed ${PLUGIN_DIR}/${UI_FILE}"
-    rm -f "${LIST_DIR}/${LIST_FILE}"       && echo "  Removed ${LIST_DIR}/${LIST_FILE}"
-    echo "Done."
+install_udev_rule() {
+    [[ -f "$SCRIPT_DIR/$UDEV_RULE" ]] || fatal "$UDEV_RULE not found next to this script."
+    info "Installing udev rule /etc/udev/rules.d/$UDEV_RULE (sudo)..."
+    sudo install -m 644 "$SCRIPT_DIR/$UDEV_RULE" /etc/udev/rules.d/
+    sudo udevadm control --reload-rules
+    sudo udevadm trigger --subsystem-match="$UDEV_SUBSYSTEM" --action=add
+    sudo udevadm settle || true
+    info "${G}udev rule installed.${N} If the $PLUGIN_NAME is plugged in, unplug and replug it."
+}
+
+remove_udev_rule() {
+    if [[ -f "/etc/udev/rules.d/$UDEV_RULE" ]]; then
+        info "Removing udev rule /etc/udev/rules.d/$UDEV_RULE (sudo)..."
+        sudo rm -f "/etc/udev/rules.d/$UDEV_RULE"
+        sudo udevadm control --reload-rules
+    fi
+}
+
+maybe_udev() {
+    [[ "$OS" == Linux && -n "$UDEV_RULE" ]] || return 0
+    if udev_rule_installed; then
+        info "udev rule $UDEV_RULE is already installed."
+        return 0
+    fi
+    local answer=n
+    case "$UDEV" in
+        yes) answer=y ;;
+        no)  answer=n ;;
+        ask)
+            if [[ -t 0 ]]; then
+                local why="gives the device a stable name"
+                [[ "$UDEV_REQUIRED" == 1 ]] && why="lets TheSkyX open the device without root"
+                read -r -p "Install the udev rule $UDEV_RULE ($why; uses sudo)? [Y/n] " answer
+                answer="${answer:-y}"
+            fi ;;
+    esac
+    if [[ "$answer" =~ ^[Yy] ]]; then
+        install_udev_rule
+    elif [[ "$UDEV_REQUIRED" == 1 ]]; then
+        warn "Without the udev rule TheSkyX can't open the $PLUGIN_NAME. Install it later with: $0 --udev-only"
+    else
+        info "Tip: run '$0 --udev-only' later to install the udev rule."
+    fi
+}
+
+check_serial_group() {
+    [[ "$OS" == Linux && -n "$SERIAL_GROUP" ]] || return 0
+    if ! id -nG "${SUDO_USER:-$USER}" | tr ' ' '\n' | grep -qx "$SERIAL_GROUP"; then
+        warn "User ${SUDO_USER:-$USER} is not in the '$SERIAL_GROUP' group, so TheSkyX can't open the serial port."
+        warn "Fix: sudo usermod -aG $SERIAL_GROUP ${SUDO_USER:-$USER}   (then log out and back in)"
+    fi
+}
+
+if [[ "$ACTION" == udev-only ]]; then
+    [[ "$OS" == Linux ]] || fatal "udev rules are Linux-only."
+    install_udev_rule
+    check_serial_group
     exit 0
 fi
 
-# ── Pre-flight checks ────────────────────────────────────────────────────────
-if [[ ! -d "${PLUGIN_DIR}" ]]; then
-    fatal "Plugin directory not found:\n  ${PLUGIN_DIR}\nIs TheSkyX installed?  Does RotatorPlugIns exist?"
+# ── Locate TheSkyX ────────────────────────────────────────────────────────────
+# TheSkyX records its install folder (on macOS, the .app's Contents folder) here:
+INSTALL_PATH_TXT="$HOME/Library/Application Support/Software Bisque/TheSkyX Professional Edition/TheSkyXInstallPath.txt"
+
+if [[ -z "$TSX_PATH" && -f "$INSTALL_PATH_TXT" ]]; then
+    TSX_PATH="$(head -n 1 "$INSTALL_PATH_TXT" | tr -d '\r')"
+fi
+if [[ -z "$TSX_PATH" || ! -d "$TSX_PATH" ]]; then
+    if [[ "$OS" == Darwin ]]; then
+        app="$(find /Applications -maxdepth 2 -name 'TheSkyX*.app' -print -quit 2>/dev/null || true)"
+        [[ -n "$app" ]] && TSX_PATH="$app/Contents"
+    else
+        [[ -d "$HOME/TheSkyX" ]] && TSX_PATH="$HOME/TheSkyX"
+    fi
+fi
+[[ -n "$TSX_PATH" && -d "$TSX_PATH" ]] ||
+    fatal "Couldn't find TheSkyX. Start it once so it records its location, or pass --tsx <folder>."
+
+if   [[ -d "$TSX_PATH/PlugIns" ]];                      then PLUGINS_ROOT="$TSX_PATH/PlugIns"   # macOS
+elif [[ -d "$TSX_PATH/Resources/Common/PlugIns64" ]];    then PLUGINS_ROOT="$TSX_PATH/Resources/Common/PlugIns64"
+elif [[ -d "$TSX_PATH/Resources/Common/PlugInsARM64" ]]; then PLUGINS_ROOT="$TSX_PATH/Resources/Common/PlugInsARM64"
+elif [[ -d "$TSX_PATH/Resources/Common/PlugIns" ]];      then PLUGINS_ROOT="$TSX_PATH/Resources/Common/PlugIns"
+else fatal "No PlugIns folder under $TSX_PATH. Is that a TheSkyX install?"; fi
+
+PLUGIN_DIR="$PLUGINS_ROOT/$PLUGIN_SUBDIR"
+LIST_DIR="$TSX_PATH/Resources/Common/Miscellaneous Files"
+[[ -d "$LIST_DIR" ]] || fatal "Missing folder: $LIST_DIR"
+
+# ── Uninstall ─────────────────────────────────────────────────────────────────
+if [[ "$ACTION" == uninstall ]]; then
+    info "Removing the $PLUGIN_NAME plugin from $TSX_PATH ..."
+    for f in "$PLUGIN_DIR/$LIB_NAME" "$PLUGIN_DIR/$UI_FILE" "$LIST_DIR/$LIST_FILE"; do
+        if [[ -e "$f" ]]; then rm -f "$f"; info "  removed $f"; fi
+    done
+    [[ "$UDEV" == yes && "$OS" == Linux ]] && remove_udev_rule
+    info "Done. Restart TheSkyX."
+    exit 0
 fi
 
-if [[ ! -d "${LIST_DIR}" ]]; then
-    fatal "Miscellaneous Files directory not found:\n  ${LIST_DIR}"
+# ── Install ───────────────────────────────────────────────────────────────────
+for f in "$LIB_NAME" "$UI_FILE" "$LIST_FILE"; do
+    [[ -f "$SCRIPT_DIR/$f" ]] || fatal "$f not found next to this script (in a source checkout, run 'make' first)."
+done
+
+info "Installing the $PLUGIN_NAME plugin into $TSX_PATH ..."
+mkdir -p "$PLUGIN_DIR"
+# rm first: overwriting a loaded library in place can crash a running TheSkyX,
+# and on macOS it invalidates the code signature cache.
+rm -f "$PLUGIN_DIR/$LIB_NAME"
+cp "$SCRIPT_DIR/$LIB_NAME"   "$PLUGIN_DIR/";  info "  -> $PLUGIN_DIR/$LIB_NAME"
+cp "$SCRIPT_DIR/$UI_FILE"    "$PLUGIN_DIR/";  info "  -> $PLUGIN_DIR/$UI_FILE"
+cp "$SCRIPT_DIR/$LIST_FILE"  "$LIST_DIR/";    info "  -> $LIST_DIR/$LIST_FILE"
+chmod 755 "$PLUGIN_DIR/$LIB_NAME"
+
+if [[ "$OS" == Darwin ]]; then
+    # Files from a downloaded zip carry the quarantine flag, which stops
+    # TheSkyX from loading the plugin.
+    xattr -d com.apple.quarantine "$PLUGIN_DIR/$LIB_NAME" "$PLUGIN_DIR/$UI_FILE" \
+        "$LIST_DIR/$LIST_FILE" 2>/dev/null || true
 fi
 
-if [[ ! -f "${SCRIPT_DIR}/${LIB_NAME}" ]]; then
-    fatal "${LIB_NAME} not found — run 'make clean && make' first."
+# If run with sudo, hand the files to whoever owns TheSkyX.
+if [[ $EUID -eq 0 ]]; then
+    if [[ "$OS" == Darwin ]]; then owner="$(stat -f '%u' "$TSX_PATH")"; else owner="$(stat -c '%u' "$TSX_PATH")"; fi
+    chown "$owner" "$PLUGIN_DIR/$LIB_NAME" "$PLUGIN_DIR/$UI_FILE" "$LIST_DIR/$LIST_FILE" || true
 fi
 
-# Run library check; continue even if something is missing (warn, don't block)
-echo "Checking runtime libraries..."
-lib_ok=0
-check_runtime_libs && lib_ok=1 || lib_ok=0
+maybe_udev
+check_serial_group
 
-if [[ $lib_ok -eq 0 ]]; then
-    printf "${YELLOW}${BOLD}  *** Installation will proceed, but the plugin may fail to load\n"
-    printf "  *** in TheSkyX until the missing libraries are installed. ***${RESET}\n\n"
-fi
-
-# ── Install ──────────────────────────────────────────────────────────────────
-echo "Installing plugin..."
-
-cp "${SCRIPT_DIR}/${LIB_NAME}" "${PLUGIN_DIR}/${LIB_NAME}"
-echo "  -> ${PLUGIN_DIR}/${LIB_NAME}"
-
-cp "${SCRIPT_DIR}/${UI_FILE}" "${PLUGIN_DIR}/${UI_FILE}"
-echo "  -> ${PLUGIN_DIR}/${UI_FILE}"
-
-cp "${SCRIPT_DIR}/${LIST_FILE}" "${LIST_DIR}/${LIST_FILE}"
-echo "  -> ${LIST_DIR}/${LIST_FILE}"
-
-echo ""
-echo "Installation complete."
-if [[ $lib_ok -eq 0 ]]; then
-    printf "${YELLOW}  Remember to install the missing runtime libraries above before\n"
-    printf "  starting TheSkyX.${RESET}\n"
-else
-    echo "Restart TheSkyX and select 'ZWO CAA Rotator' from the Rotator device list."
-fi
+info ""
+info "${G}${B}Installed.${N} Restart TheSkyX, then choose ${B}$PLUGIN_NAME${N} under ${B}$DEVICE_MENU${N}."

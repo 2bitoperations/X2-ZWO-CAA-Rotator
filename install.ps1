@@ -1,143 +1,139 @@
-# install.ps1 — Install the ZWO CAA Rotator plugin for TheSkyX on Windows
+# install.ps1 - install the ZWO CAA Rotator X2 plugin into TheSkyX (Windows)
 #
-# Usage (from a PowerShell prompt after 'make'):
-#   .\install.ps1
-#   .\install.ps1 -Uninstall
+# Easiest: double-click install.cmd in the unzipped release folder.
+# From PowerShell:
+#   .\install.ps1                 install
+#   .\install.ps1 -Uninstall      remove
+#   .\install.ps1 -TsxPath <dir>  use this TheSkyX folder instead of looking it up
 #
-# hidapi runtime requirement:
-#   The plugin needs hidapi.dll at runtime.  When built with MSYS2/MinGW64 the
-#   DLL is statically linked (-static-libstdc++ -static-libgcc) but hidapi
-#   itself is a separate DLL.  This script checks that hidapi.dll is either
-#   bundled alongside the plugin or present in the system DLL search path,
-#   and prints instructions if it is missing.
+# TheSkyX lives under Program Files, so this asks for administrator rights
+# (a UAC prompt) when needed. The plugin is a self-contained 64-bit DLL; it
+# needs no other DLLs or runtimes.
 
-param([switch]$Uninstall)
+param(
+    [switch]$Uninstall,
+    [string]$TsxPath = "",
+    [switch]$Elevated      # internal: set on the re-launched admin copy
+)
 
-$ErrorActionPreference = "Stop"
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
 
-# ── Paths ─────────────────────────────────────────────────────────────────────
-$TSX_HOME    = "$env:PROGRAMFILES\Software Bisque\TheSkyX Professional Edition"
-$PLUGIN_DIR  = "$TSX_HOME\RotatorPlugIns"
-$LIST_DIR    = "$TSX_HOME\Miscellaneous Files"
-$LIB_NAME    = "libx2caarotator.dll"
-$UI_FILE     = "x2caarotator.ui"
-$LIST_FILE   = "rotatorlist ZWO CAA.txt"
-$SCRIPT_DIR  = $PSScriptRoot
+# -- Per-plugin settings (the rest of this file is shared with X2-SvBony241Pro) --
+$PluginName   = "ZWO CAA Rotator"
+$LibName      = "libx2caarotator.dll"
+$UiFile       = "x2caarotator.ui"
+$ListFile     = "rotatorlist ZWO CAA.txt"
+$PluginSubdir = "RotatorPlugIns"
+$DeviceMenu   = "Telescope Setup > Rotator"
+# ------------------------------------------------------------------------------
 
-# ── Helpers ───────────────────────────────────────────────────────────────────
-function Write-Warn { param([string]$msg)
-    Write-Host "  WARNING: $msg" -ForegroundColor Yellow
-}
-function Write-Fatal { param([string]$msg)
-    Write-Host "  ERROR:   $msg" -ForegroundColor Red
-    exit 1
-}
+$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+# TheSkyX 64-bit reads "<type>list64 <name>.txt"; older builds read the plain name.
+$ListFile64 = $ListFile -replace '^(\w+list) ', '${1}64 '
 
-# ── Uninstall ─────────────────────────────────────────────────────────────────
-if ($Uninstall) {
-    Write-Host "Uninstalling ZWO CAA Rotator plugin..."
-    Remove-Item -ErrorAction SilentlyContinue "$PLUGIN_DIR\$LIB_NAME"
-    Remove-Item -ErrorAction SilentlyContinue "$PLUGIN_DIR\$UI_FILE"
-    Remove-Item -ErrorAction SilentlyContinue "$LIST_DIR\$LIST_FILE"
-    Write-Host "Done."
-    exit 0
+# The elevated copy runs in its own window; keep it open so the result is readable.
+function Finish([int]$code) {
+    if ($Elevated) { Read-Host "Press Enter to close" | Out-Null }
+    exit $code
 }
 
-# ── Pre-flight checks ─────────────────────────────────────────────────────────
-if (-not (Test-Path $PLUGIN_DIR)) {
-    Write-Fatal "Plugin directory not found: $PLUGIN_DIR`nIs TheSkyX installed?"
-}
-
-if (-not (Test-Path "$LIST_DIR")) {
-    Write-Fatal "Miscellaneous Files directory not found: $LIST_DIR"
-}
-
-if (-not (Test-Path "$SCRIPT_DIR\$LIB_NAME")) {
-    Write-Fatal "$LIB_NAME not found — build with 'make' first."
-}
-
-# ── Runtime library check ─────────────────────────────────────────────────────
-Write-Host "Checking runtime libraries..."
-
-$libOk = $true
-
-# Look for hidapi.dll in: script dir, system32, PATH directories.
-# When built with MSYS2, the DLL is typically named hidapi.dll or libhidapi.dll.
-$hidapiNames = @("hidapi.dll", "libhidapi.dll")
-$hidapiFound = $false
-
-foreach ($name in $hidapiNames) {
-    # 1. Bundled next to the plugin .dll (ideal — self-contained install)
-    if (Test-Path "$SCRIPT_DIR\$name") { $hidapiFound = $true; break }
-
-    # 2. System DLL search path (PATH directories + System32)
-    $resolved = (Get-Command $name -ErrorAction SilentlyContinue)
-    if ($resolved) { $hidapiFound = $true; break }
-}
-
-if (-not $hidapiFound) {
+function Fail([string]$msg) {
     Write-Host ""
-    Write-Warn "hidapi.dll not found in the install directory or system PATH."
-    Write-Host ""
-    Write-Host "  The plugin requires hidapi.dll to communicate with the ZWO CAA." -ForegroundColor Yellow
-    Write-Host "  Choose one of:" -ForegroundColor Yellow
-    Write-Host ""
-    Write-Host "  Option A — Bundle hidapi.dll alongside the plugin (recommended):" -ForegroundColor Cyan
-    Write-Host "    Copy hidapi.dll from your MSYS2 installation into this directory:"
-    Write-Host "      C:\msys64\mingw64\bin\hidapi.dll  →  $SCRIPT_DIR\"
-    Write-Host "    Then re-run this script."
-    Write-Host ""
-    Write-Host "  Option B — Install MSYS2 runtime and add it to PATH:" -ForegroundColor Cyan
-    Write-Host "    1. Install MSYS2 from https://www.msys2.org/"
-    Write-Host "    2. In MSYS2 MINGW64 shell: pacman -S mingw-w64-x86_64-hidapi"
-    Write-Host "    3. Add C:\msys64\mingw64\bin to your system PATH."
-    Write-Host ""
-    Write-Host "  Option C — Use vcpkg:" -ForegroundColor Cyan
-    Write-Host "    vcpkg install hidapi:x64-windows"
-    Write-Host "    Copy the resulting hidapi.dll to $SCRIPT_DIR\"
-    Write-Host ""
-    $libOk = $false
+    Write-Host "ERROR: $msg" -ForegroundColor Red
+    Finish 1
 }
 
-# Also check for hidapi.dll in the script dir to offer to copy it alongside the plugin
-if (-not $hidapiFound) {
-    Write-Host "  *** Installation will proceed, but the plugin may fail to load" -ForegroundColor Yellow
-    Write-Host "  *** in TheSkyX until hidapi.dll is in place. ***" -ForegroundColor Yellow
-    Write-Host ""
+# -- Locate TheSkyX (as the logged-in user, before any elevation) --------------
+function Find-TheSkyX {
+    $docs = [Environment]::GetFolderPath('MyDocuments')
+    foreach ($edition in @("TheSkyX Professional Edition", "TheSky Professional Edition 64")) {
+        $txt = Join-Path $docs "Software Bisque\$edition\TheSkyXInstallPath.txt"
+        if (Test-Path $txt) {
+            $p = (Get-Content -LiteralPath $txt -TotalCount 1).Trim()
+            if ($p -and (Test-Path $p)) { return $p }
+        }
+    }
+    foreach ($root in @($env:ProgramFiles, ${env:ProgramFiles(x86)})) {
+        if (-not $root) { continue }
+        foreach ($edition in @("TheSkyX Professional Edition", "TheSky Professional Edition 64")) {
+            $p = Join-Path $root "Software Bisque\$edition"
+            if (Test-Path $p) { return $p }
+        }
+    }
+    return $null
 }
 
-# If hidapi.dll is in the script dir, offer to install it alongside the plugin dll
-$bundledHidapi = $null
-foreach ($name in $hidapiNames) {
-    if (Test-Path "$SCRIPT_DIR\$name") {
-        $bundledHidapi = "$SCRIPT_DIR\$name"
-        break
+if (-not $TsxPath) { $TsxPath = Find-TheSkyX }
+if (-not $TsxPath -or -not (Test-Path $TsxPath)) {
+    Fail "Couldn't find TheSkyX. Start it once so it records its location, or run: .\install.ps1 -TsxPath '<TheSkyX folder>'"
+}
+
+$common = Join-Path $TsxPath "Resources\Common"
+if (Test-Path (Join-Path $common "PlugIns64")) {
+    $pluginDir = Join-Path $common "PlugIns64\$PluginSubdir"
+} elseif (Test-Path (Join-Path $common "PlugIns")) {
+    Fail "$TsxPath looks like 32-bit TheSkyX (no PlugIns64 folder). This plugin is 64-bit only."
+} else {
+    Fail "No PlugIns64 folder under $common. Is that a TheSkyX install?"
+}
+$listDir = Join-Path $common "Miscellaneous Files"
+if (-not (Test-Path $listDir)) { Fail "Missing folder: $listDir" }
+
+# -- Elevate if we can't write there -------------------------------------------
+$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+           ).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $isAdmin) {
+    $probe = Join-Path $listDir (".x2probe-" + [guid]::NewGuid())
+    try { New-Item -ItemType File -Path $probe -ErrorAction Stop | Out-Null; Remove-Item $probe; $canWrite = $true }
+    catch { $canWrite = $false }
+    if (-not $canWrite) {
+        Write-Host "TheSkyX is under a protected folder; asking for administrator rights..."
+        $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$($MyInvocation.MyCommand.Path)`"",
+                     '-TsxPath', "`"$TsxPath`"", '-Elevated')
+        if ($Uninstall) { $argList += '-Uninstall' }
+        $p = Start-Process powershell.exe -Verb RunAs -ArgumentList $argList -Wait -PassThru
+        exit $p.ExitCode
     }
 }
 
-# ── Install ───────────────────────────────────────────────────────────────────
-Write-Host "Installing plugin..."
+# -- Uninstall -----------------------------------------------------------------
+if ($Uninstall) {
+    Write-Host "Removing the $PluginName plugin from $TsxPath ..."
+    foreach ($f in @((Join-Path $pluginDir $LibName), (Join-Path $pluginDir $UiFile),
+                     (Join-Path $listDir $ListFile), (Join-Path $listDir $ListFile64))) {
+        if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force; Write-Host "  removed $f" }
+    }
+    Write-Host "Done. Restart TheSkyX."
+    Finish 0
+}
 
-Copy-Item "$SCRIPT_DIR\$LIB_NAME"  "$PLUGIN_DIR\$LIB_NAME"  -Force
-Write-Host "  -> $PLUGIN_DIR\$LIB_NAME"
+# -- Install -------------------------------------------------------------------
+foreach ($f in @($LibName, $UiFile, $ListFile)) {
+    if (-not (Test-Path -LiteralPath (Join-Path $ScriptDir $f))) { Fail "$f not found next to this script." }
+}
 
-Copy-Item "$SCRIPT_DIR\$UI_FILE"   "$PLUGIN_DIR\$UI_FILE"   -Force
-Write-Host "  -> $PLUGIN_DIR\$UI_FILE"
+Write-Host "Installing the $PluginName plugin into $TsxPath ..."
+New-Item -ItemType Directory -Force -Path $pluginDir | Out-Null
 
-Copy-Item "$SCRIPT_DIR\$LIST_FILE" "$LIST_DIR\$LIST_FILE"   -Force
-Write-Host "  -> $LIST_DIR\$LIST_FILE"
-
-# If hidapi.dll is bundled with the release, install it next to the plugin
-if ($bundledHidapi) {
-    $hidapiDest = "$PLUGIN_DIR\$(Split-Path $bundledHidapi -Leaf)"
-    Copy-Item $bundledHidapi $hidapiDest -Force
-    Write-Host "  -> $hidapiDest"
+$copies = @(
+    @{ Src = $LibName;  Dst = (Join-Path $pluginDir $LibName) },
+    @{ Src = $UiFile;   Dst = (Join-Path $pluginDir $UiFile) },
+    @{ Src = $ListFile; Dst = (Join-Path $listDir $ListFile) },
+    @{ Src = $ListFile; Dst = (Join-Path $listDir $ListFile64) }
+)
+foreach ($c in $copies) {
+    try {
+        Copy-Item -LiteralPath (Join-Path $ScriptDir $c.Src) -Destination $c.Dst -Force
+    } catch {
+        Fail "Couldn't write $($c.Dst). If TheSkyX is running, close it and try again. ($($_.Exception.Message))"
+    }
+    # Drop the "downloaded from the internet" mark so Windows doesn't block the DLL.
+    Unblock-File -LiteralPath $c.Dst -ErrorAction SilentlyContinue
+    Write-Host "  -> $($c.Dst)"
 }
 
 Write-Host ""
-Write-Host "Installation complete."
-if (-not $libOk) {
-    Write-Host "  Remember to place hidapi.dll before starting TheSkyX." -ForegroundColor Yellow
-} else {
-    Write-Host "Restart TheSkyX and select 'ZWO CAA Rotator' from the Rotator device list."
-}
+Write-Host "Installed." -ForegroundColor Green
+Write-Host "Restart TheSkyX, then choose $PluginName under $DeviceMenu."
+Finish 0

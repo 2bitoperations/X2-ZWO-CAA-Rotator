@@ -3,7 +3,8 @@
 /*
  * caarotator.h — Low-level HID driver for the ZWO CAA Camera Angle Adjuster
  *
- * Uses hidapi for cross-platform HID communication (Linux/macOS/Windows).
+ * HID access goes through the hidapi API: hidraw_linux.c on Linux, the
+ * vendored hidapi backends in third_party/hidapi on macOS and Windows.
  * No X2 / TheSkyX dependencies.
  *
  * Protocol summary (see PROTOCOL.md):
@@ -13,7 +14,7 @@
  *   Register byte  : buf[3] in output; echoed in buf[3] of input
  */
 
-#include <hidapi.h>
+#include "hidapi.h"
 
 // ── Error codes ───────────────────────────────────────────────────────────────
 #define CAART_OK           0

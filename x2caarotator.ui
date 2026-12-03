@@ -130,13 +130,21 @@
          </item>
          <item row="3" column="0">
           <widget class="QLabel" name="lblDebug">
-           <property name="text"><string>Debug level:</string></property>
+           <property name="text"><string>Debug logging:</string></property>
+           <property name="toolTip"><string>Off / Errors only / Commands / Full I/O.
+Errors are always written to x2caarotator.log in TheSkyX's user folder:
+Documents\Software Bisque\TheSkyX Professional Edition (Windows) or
+~/Library/Application Support/Software Bisque/TheSkyX Professional Edition (macOS, Linux).</string></property>
           </widget>
          </item>
          <item row="3" column="1">
           <widget class="QComboBox" name="comboDebug">
+           <property name="toolTip"><string>Off / Errors only / Commands / Full I/O.
+Errors are always written to x2caarotator.log in TheSkyX's user folder:
+Documents\Software Bisque\TheSkyX Professional Edition (Windows) or
+~/Library/Application Support/Software Bisque/TheSkyX Professional Edition (macOS, Linux).</string></property>
            <item><property name="text"><string>Off</string></property></item>
-           <item><property name="text"><string>Errors</string></property></item>
+           <item><property name="text"><string>Errors only</string></property></item>
            <item><property name="text"><string>Commands</string></property></item>
            <item><property name="text"><string>Full I/O</string></property></item>
           </widget>

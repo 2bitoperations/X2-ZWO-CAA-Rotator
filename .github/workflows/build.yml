@@ -1,3 +1,7 @@
+# Build, dependency-check and package the plugin for every platform TheSkyX
+# runs on; on pushes to main, publish a GitHub release.
+# Shared verbatim between X2-SvBony241Pro and X2-ZWO-CAA-Rotator except PLUGIN.
+
 name: Build
 
 on:
@@ -5,123 +9,113 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+env:
+  PLUGIN: x2caarotator
+  VERSION_MAJOR: 1        # keep in sync with PLUGIN_VERSION_MAJOR in version.h
 
 jobs:
   build:
+    name: ${{ matrix.platform }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
-            platform: linux
-            artifact: libx2caarotator.so
+          # Linux builds run in Debian bullseye so the plugin needs only
+          # glibc 2.31 (Ubuntu 20.04+, Raspberry Pi OS bullseye+).
+          - platform: linux-x86_64
+            runner: ubuntu-latest
+            container: debian:bullseye
+          - platform: linux-arm64
+            runner: ubuntu-24.04-arm
+            container: debian:bullseye
+          # One universal (arm64 + x86_64) dylib.
+          - platform: macos-universal
+            runner: macos-latest
+          - platform: windows-x64
+            runner: windows-latest
 
-          - os: macos-latest
-            platform: macos
-            artifact: libx2caarotator.dylib
-
-          - os: windows-latest
-            platform: windows
-            artifact: libx2caarotator.dll
-
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container }}
 
     steps:
+      - name: Install build tools (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential git ca-certificates \
+              qtbase5-dev-tools qtchooser
+          git config --global --add safe.directory '*'
+
+      - name: Set up MSYS2 (Windows)
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: false
+          path-type: inherit     # use the runner's git
+          install: >-
+            mingw-w64-x86_64-gcc
+            make
+
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 0         # the build number is the commit count
 
       - name: Compute build number
         id: ver
         shell: bash
-        run: echo "n=$(git rev-list --count HEAD)" >> $GITHUB_OUTPUT
+        run: echo "n=$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
 
-      # ── Linux ──────────────────────────────────────────────────────────────
-      - name: Install hidapi (Linux)
-        if: runner.os == 'Linux'
-        run: sudo apt-get install -y libhidapi-dev
-
-      - name: Build (Linux)
-        if: runner.os == 'Linux'
-        run: make BUILD_NUMBER=${{ steps.ver.outputs.n }}
-
-      # ── macOS ──────────────────────────────────────────────────────────────
-      - name: Install hidapi (macOS)
-        if: runner.os == 'macOS'
-        run: brew install hidapi
-
-      - name: Build (macOS)
-        if: runner.os == 'macOS'
-        run: make BUILD_NUMBER=${{ steps.ver.outputs.n }}
-
-      # ── Windows (pre-installed MSYS2 / MinGW64) ───────────────────────────
-      # The windows-latest runner ships MSYS2 at C:\msys64 — use it directly
-      # rather than the setup-msys2 action (which tries to download a new copy).
-      - name: Install deps (Windows)
-        if: runner.os == 'Windows'
-        shell: 'C:\msys64\usr\bin\bash.exe -l {0}'
-        env:
-          MSYSTEM: MINGW64
-        run: pacman -Sy --noconfirm --needed mingw-w64-x86_64-gcc mingw-w64-x86_64-hidapi make
+      # `make dist` builds, runs scripts/check-deps.sh (fails on any
+      # non-system library dependency) and stages dist/<plugin>-<platform>/.
+      - name: Build (Linux / macOS)
+        if: runner.os != 'Windows'
+        run: make dist BUILD_NUMBER=${{ steps.ver.outputs.n }}
 
       - name: Build (Windows)
         if: runner.os == 'Windows'
-        shell: 'C:\msys64\usr\bin\bash.exe -l {0}'
-        env:
-          MSYSTEM: MINGW64
-        run: |
-          cd "$(cygpath "$GITHUB_WORKSPACE")"
-          make BUILD_NUMBER=${{ steps.ver.outputs.n }}
+        shell: msys2 {0}
+        run: make dist BUILD_NUMBER=${{ steps.ver.outputs.n }}
 
-      # ── Package ────────────────────────────────────────────────────────────
-      - name: Package (Linux/macOS)
+      # Run the installer against an empty TheSkyX-shaped folder.
+      - name: Installer smoke test (Linux / macOS)
         if: runner.os != 'Windows'
         shell: bash
         run: |
-          mkdir dist
-          cp "${{ matrix.artifact }}" dist/
-          cp x2caarotator.ui dist/
-          cp "rotatorlist ZWO CAA.txt" dist/
-          cp 99-zwocaa.rules dist/
-          cp install.sh dist/
-          chmod +x dist/install.sh
+          tsx="$RUNNER_TEMP/tsx"
+          if [[ "$RUNNER_OS" == macOS ]]; then mkdir -p "$tsx/PlugIns"; else mkdir -p "$tsx/Resources/Common/PlugIns64"; fi
+          mkdir -p "$tsx/Resources/Common/Miscellaneous Files"
+          bash dist/*/install.sh --tsx "$tsx" --no-udev < /dev/null
+          find "$tsx" -type f
+          bash dist/*/install.sh --tsx "$tsx" --uninstall
+          test -z "$(find "$tsx" -type f)"
 
-      - name: Package (Windows)
+      - name: Installer smoke test (Windows)
         if: runner.os == 'Windows'
-        shell: 'C:\msys64\usr\bin\bash.exe -l {0}'
-        env:
-          MSYSTEM: MINGW64
+        shell: powershell
         run: |
-          cd "$(cygpath "$GITHUB_WORKSPACE")"
-          mkdir dist
-          cp "${{ matrix.artifact }}" dist/
-          cp x2caarotator.ui dist/
-          cp "rotatorlist ZWO CAA.txt" dist/
-          cp install.ps1 dist/
-          # Bundle hidapi.dll from the MSYS2 MinGW64 runtime so the install
-          # is self-contained — install.ps1 will copy it next to the plugin.
-          HIDAPI_DLL="$(cygpath -u 'C:/msys64/mingw64/bin')/hidapi.dll"
-          if [[ -f "${HIDAPI_DLL}" ]]; then
-            cp "${HIDAPI_DLL}" dist/
-            echo "Bundled ${HIDAPI_DLL}"
-          else
-            echo "WARNING: hidapi.dll not found at ${HIDAPI_DLL}" >&2
-          fi
+          $tsx = Join-Path $env:RUNNER_TEMP "tsx"
+          New-Item -ItemType Directory -Force "$tsx\Resources\Common\PlugIns64", "$tsx\Resources\Common\Miscellaneous Files" | Out-Null
+          $inst = Get-ChildItem dist\*\install.ps1 | Select-Object -First 1
+          & $inst.FullName -TsxPath $tsx
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-ChildItem -Recurse -File $tsx | ForEach-Object { $_.FullName }
+          & $inst.FullName -TsxPath $tsx -Uninstall
+          if ((Get-ChildItem -Recurse -File $tsx).Count -ne 0) { exit 1 }
 
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: x2caarotator-${{ matrix.platform }}
+          name: ${{ env.PLUGIN }}-${{ matrix.platform }}
           path: dist/
 
-  # ── Auto-release on push to main ────────────────────────────────────────────
   release:
     needs: build
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
-
     steps:
       - uses: actions/checkout@v4
         with:
@@ -129,24 +123,26 @@ jobs:
 
       - name: Compute version tag
         id: ver
-        run: |
-          N=$(git rev-list --count HEAD)
-          echo "tag=v1.${N}" >> $GITHUB_OUTPUT
+        run: echo "tag=v${VERSION_MAJOR}.$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
 
-      - name: Download all artifacts
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           path: artifacts/
+          merge-multiple: true    # -> artifacts/<plugin>-<platform>/
 
+      # One zip per platform: <plugin>-<tag>-<platform>.zip containing a
+      # <plugin>-<platform>/ folder. Artifacts lose the exec bit; restore it.
       - name: Zip platform bundles
         run: |
           cd artifacts
+          chmod +x */install.sh 2>/dev/null || true
           for dir in */; do
-            zip -r "${dir%/}.zip" "$dir"
+            d="${dir%/}"
+            zip -r "${d/${PLUGIN}-/${PLUGIN}-${{ steps.ver.outputs.tag }}-}.zip" "$d"
           done
+          ls -l *.zip
 
-      - name: Create GitHub release
-        uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
           name: ${{ steps.ver.outputs.tag }}

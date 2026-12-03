@@ -3,8 +3,9 @@
 *.so
 *.dylib
 *.dll
+dist/
 
-# Python
+# Python (tools/)
 .venv/
 __pycache__/
 *.pyc
@@ -17,4 +18,3 @@ __pycache__/
 
 # macOS
 .DS_Store
-

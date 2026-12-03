@@ -1,8 +1,8 @@
 # ZWO CAA Rotator — USB HID Protocol
 
 Reverse engineered from `libCAARotator` v1.5.9 via `LD_PRELOAD` ioctl interception.
-Captures: `captures/intercept_5deg_20260417_173021.log` and
-`captures/intercept_probe_20260417_174147.log`.
+Captures: `tools/re/captures/intercept_5deg_20260417_173021.log` and
+`tools/re/captures/intercept_probe_20260417_174147.log`.
 Device: CAA-M54, firmware 1.1.1, serial `060030EDA0CBFA7C`, aarch64.
 
 ---

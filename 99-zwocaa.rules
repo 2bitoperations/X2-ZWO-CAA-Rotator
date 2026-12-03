@@ -1,10 +1,11 @@
-# udev rule for ZWO CAA Camera Angle Adjuster
-# VID=0x03C3  PID=0x1F20
+# udev rule for the ZWO CAA Camera Angle Adjuster (Linux)
 #
-# Install: sudo cp 99-zwocaa.rules /etc/udev/rules.d/
-#          sudo udevadm control --reload-rules && sudo udevadm trigger
+# The CAA is a USB HID device (03c3:1f20). The kernel creates its /dev/hidrawN
+# node readable by root only, so without this rule TheSkyX can't open it.
+# This makes the node read/write for all users (as ZWO's own asi.rules does)
+# and adds a stable name, /dev/zwocaa (with more than one CAA, the plugin's
+# device list tells them apart by serial number).
 #
-# Or: make udev-install
+# Install:  ./install.sh --udev   (or: make udev-install). Uses sudo.
 
-SUBSYSTEM=="hidraw", ATTRS{idVendor}=="03c3", ATTRS{idProduct}=="1f20", \
-    TAG+="uaccess", MODE="0660", GROUP="plugdev"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="03c3", ATTRS{idProduct}=="1f20", MODE="0666", SYMLINK+="zwocaa"
